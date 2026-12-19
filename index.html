@@ -202,7 +202,9 @@ const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9b25a, metalness: 1, 
 const glassGeo = new THREE.SphereGeometry(R, 96, 64, 0, Math.PI * 2, 0, Math.acos(GY / R));
 const glass = new THREE.Mesh(glassGeo, new THREE.MeshPhysicalMaterial({
   color: 0xffffff, transmission: 1, thickness: 0.3, ior: 1.5, roughness: 0.0, metalness: 0,
-  specularIntensity: 0.8, envMapIntensity: 0.9, depthWrite: false,
+  // low specular: at roughness 0 the key light's highlight was a few pixels wide and bloomed into a square glare;
+  // the rim shader and the highlight streaks carry the "glass" read instead
+  specularIntensity: 0.12, envMapIntensity: 0.9, depthWrite: false,
 }));
 glass.renderOrder = 2;
 globe.add(glass);
