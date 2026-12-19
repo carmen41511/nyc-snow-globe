@@ -419,7 +419,7 @@ groundGlow(0, -0.5, 1.0, 0xffa95a, 0.55);       // under the tree
 groundGlow(RINK.x, RINK.z, 0.6, 0xbfd8ff, 0.35);  // rink sheen
 // street lamps and a snowman
 const lampMat = new THREE.MeshBasicMaterial({ color: 0xffd58a });
-for (const deg of [-26, 26, 152, 208]) {
+for (const deg of [-26, 26]) { // the two lamps behind the tree only showed up as a blocky glare through the glass
   const a = THREE.MathUtils.degToRad(deg), r = 1.58;
   const g = new THREE.Group(); g.position.set(Math.sin(a) * r, GY, Math.cos(a) * r);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.42, 6), mat(0x1c1f26, { metalness: 0.6, roughness: 0.4 }));
@@ -849,6 +849,7 @@ function resize() {
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const dist = Math.max(7.5 / (2 * tanH), (asp < 0.8 ? 5.85 : 6.3) / (2 * tanH * asp)); // phones: globe ~8% larger
   camera.position.setLength(dist); controls.minDistance = dist * 0.72; controls.maxDistance = dist * 1.35;
+  lever.scale.setScalar(asp < 0.8 ? 1.05 : 1.6); // the lever sits close to the camera, so on phones it must be smaller to stay in frame
   camera.updateProjectionMatrix();
   snowMatP.uniforms.uScale.value = h * renderer.getPixelRatio() / (2 * tanH);
   snowMatP.uniforms.uFade.value = dist - RIN * 0.62; // flakes nearer than this (front of the dome) fade out
