@@ -714,7 +714,7 @@ canvas.addEventListener("pointerup", e => {
     if (now - lastTap < 320) { ensureAudio(); shake(1); lastTap = 0; } else lastTap = now;
   }
 });
-let motionAsked = false, prevA = null, lastMotionShake = 0;
+let motionAsked = false, prevA = null, lastMotionShake = 0, peaks = [], lastPeak = 0;
 function askMotion() {
   if (motionAsked || !COARSE) return; motionAsked = true;
   ensureAudio(); actx.resume();
@@ -724,18 +724,21 @@ function askMotion() {
 }
 function listenMotion() {
   addEventListener("devicemotion", e => {
-    const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
-    if (prevA) {
-      const j = Math.hypot(a.x - prevA.x, a.y - prevA.y, a.z - prevA.z), now = performance.now();
-      if (j > 9 && now - lastMotionShake > 120) { lastMotionShake = now; shake(Math.min(0.7, j / 35)); }
-    }
-    prevA = { x: a.x, y: a.y, z: a.z };
+    // only a real back-and-forth shake counts: tilting, walking or picking the phone up must not shake the globe
+    const now = performance.now(), u = e.acceleration;
+    let mag = 0;
+    if (u && u.x != null) mag = Math.hypot(u.x, u.y, u.z);               // gravity removed: m/s² of actual movement
+    else { const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+      if (prevA) mag = Math.hypot(a.x - prevA.x, a.y - prevA.y, a.z - prevA.z) * 0.6; prevA = { x: a.x, y: a.y, z: a.z }; }
+    if (mag < 15) return;
+    if (now - lastPeak > 90) { peaks = peaks.filter(p => now - p < 700); peaks.push(now); lastPeak = now; }
+    if (peaks.length >= 3 && now - lastMotionShake > 150) { lastMotionShake = now; shake(Math.min(0.7, mag / 40)); }
   });
 }
 addEventListener("keydown", e => { if (e.code === "Space" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); ensureAudio(); shake(1); } });
 
 // ---------- wave to shake (webcam hand tracking, everything stays on this device) ----------
-let hands = null, camOn = false, lastVideoT = -1, prevHX = null, prevHT = 0, lastDir = 0, waveCount = 0;
+let hands = null, camOn = false, lastVideoT = -1, prevHX = null, prevHT = 0, lastDir = 0, waveCount = 0, lastFlip = 0;
 $("bWave").onclick = async () => {
   const v = $("cam");
   if (camOn) { v.srcObject.getTracks().forEach(t => t.stop()); v.hidden = true; camOn = false; $("bWave").classList.remove("on"); return; }
@@ -759,13 +762,14 @@ function trackHand() {
   lastVideoT = v.currentTime;
   const res = hands.detectForVideo(v, performance.now());
   const lm = res.landmarks && res.landmarks[0];
-  if (!lm) { prevHX = null; return; }
+  if (!lm) { prevHX = null; waveCount = 0; lastDir = 0; return; }
   const x = lm[9].x, t = performance.now() / 1000;
+  if (t - lastFlip > 0.7) waveCount = 0;                               // a single drift of the hand is not a wave
   if (prevHX != null) {
     const vx = (x - prevHX) / Math.max(0.016, t - prevHT), dir = Math.sign(vx);
-    if (Math.abs(vx) > 1.1 && dir !== lastDir) {
-      lastDir = dir; waveCount++;
-      if (waveCount >= 2) { ensureAudio(); shake(Math.min(0.75, Math.abs(vx) / 4)); }
+    if (Math.abs(vx) > 1.4 && dir !== lastDir) {
+      lastDir = dir; waveCount++; lastFlip = t;
+      if (waveCount >= 3) { ensureAudio(); shake(Math.min(0.75, Math.abs(vx) / 4)); }
     }
   }
   prevHX = x; prevHT = t;
@@ -887,8 +891,6 @@ if (GIFT) {
   $("openMsg").textContent = GIFT.msg ? `“${GIFT.msg}”` : "";
   $("openModal").hidden = false;
   $("openBtn").onclick = () => { $("openModal").hidden = true; askMotion(); ensureAudio(); actx.resume(); toggleMusic(true); shake(1.3); setTimeout(() => showCaption(GIFT.msg, GIFT.from), 900); };
-} else {
-  setTimeout(() => shake(0.9), 400);
 }
 if (DEMO) { $("hint").hidden = true; setInterval(() => shake(0.9), 9000); }
 window.__globe = { shake, toggleMusic, nextLight, get mode() { return mode; } };
