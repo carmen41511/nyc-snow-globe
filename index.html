@@ -630,8 +630,8 @@ function shake(e = 0.8) {
     if (settled[i]) {
       if (Math.random() > Math.min(1, e * 1.5)) continue;
       settled[i] = 0; aloft++;
-      const a = rand(0, Math.PI * 2), r = Math.sqrt(Math.random()) * 2.1; // kicked up from the snowy floor
-      pos[k] = Math.sin(a) * r; pos[k + 1] = GY + 0.02; pos[k + 2] = Math.cos(a) * r;
+      const p = randomInside(); // swirled up into the dome at once, so a shake fills it
+      pos[k] = p[0]; pos[k + 1] = GY + 0.02 + (p[1] - GY) * Math.min(1, e); pos[k + 2] = p[2];
       vel[k] = rand(-1, 1) * 1.2 * e; vel[k + 1] = rand(0.8, 2.6) * e * 1.4; vel[k + 2] = rand(-1, 1) * 1.2 * e;
     } else {
       vel[k] += rand(-1, 1) * e; vel[k + 1] += rand(-0.2, 1.2) * e; vel[k + 2] += rand(-1, 1) * e;
