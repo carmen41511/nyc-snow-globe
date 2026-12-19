@@ -26,7 +26,8 @@
   #caption small { display: block; font: 400 12px Inter, sans-serif; opacity: .75; margin-top: 3px; font-style: normal; }
   .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom));
     display: flex; gap: 8px; padding: 8px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(10px);
-    border: 1px solid rgba(255,255,255,.1); max-width: 96vw; overflow-x: auto; }
+    border: 1px solid rgba(255,255,255,.1); width: max-content; max-width: 96vw; flex-wrap: wrap; justify-content: center; }
+  @media (max-width: 560px) { #toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); } .bar { border-radius: 22px; gap: 6px; } .bar button { padding: 8px 11px; font-size: 13px; } #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px); } #dl { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 124px); } }
   .bar button { all: unset; cursor: pointer; white-space: nowrap; padding: 9px 13px; border-radius: 999px; font-size: 14px;
     background: rgba(255,255,255,.07); color: var(--ink); transition: background .2s; }
   .bar button:hover { background: rgba(255,255,255,.16); }
@@ -50,7 +51,7 @@
   #openCard .msg { font: italic 500 18px/1.45 "Playfair Display", serif; margin: 10px 0 18px; }
   #cam { position: fixed; right: 12px; top: calc(max(14px, env(safe-area-inset-top)) + 70px); width: 120px; border-radius: 12px;
     transform: scaleX(-1); opacity: .85; border: 1px solid rgba(255,255,255,.2); }
-  #toast { position: fixed; left: 50%; top: 45%; transform: translate(-50%, -50%); padding: 10px 16px; border-radius: 12px;
+  #toast { position: fixed; left: 50%; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 70px); transform: translateX(-50%); padding: 10px 16px; border-radius: 12px;
     background: var(--glass); backdrop-filter: blur(8px); font-size: 14px; opacity: 0; transition: opacity .4s; pointer-events: none; z-index: 6; }
   #toast.on { opacity: 1; }
   #dl { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom)) + 84px);
@@ -103,7 +104,7 @@
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
@@ -128,7 +129,28 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+// custom environment: dark night dome with ROUND soft lights, so reflections on the glass are
+// round glints and arcs instead of RoomEnvironment's square light panels
+function nightEnvironment() {
+  const s = new THREE.Scene();
+  const c = document.createElement("canvas"); c.width = 8; c.height = 256;
+  const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#2a3260"); gr.addColorStop(0.5, "#141832"); gr.addColorStop(1, "#2a1a24");
+  g.fillStyle = gr; g.fillRect(0, 0, 8, 256);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  s.add(new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide })));
+  const glow = (color, k, x, y, z, r) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k) }));
+    m.position.set(x, y, z); s.add(m);
+  };
+  glow(0xfff1dc, 14, -7, 9, 9, 1.4);     // key glint, upper left
+  glow(0xffc98a, 6, 9, 3, 6, 1.0);       // warm side glint
+  glow(0x8fb0ff, 5, -10, 1, -6, 1.6);    // cool rim from behind
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(12, 0.25, 8, 64, Math.PI * 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xdfe8ff).multiplyScalar(3) }));
+  arc.position.set(0, 4, -4); arc.rotation.set(0.3, 0, 0.6); s.add(arc);
+  return pmrem.fromScene(s, 0.02).texture;
+}
+scene.environment = nightEnvironment();
 scene.environmentIntensity = 0.55;
 
 function skyTexture(top, bottom) {
@@ -143,10 +165,11 @@ scene.background = SKIES[0];
 const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 camera.position.set(0, 1.0, 9);
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, -0.05, 0);
+controls.target.set(0, 0.12, 0);
 controls.enablePan = false; controls.enableDamping = true; controls.dampingFactor = 0.07;
 controls.minPolarAngle = 0.95; controls.maxPolarAngle = 1.72;
-controls.autoRotate = true; controls.autoRotateSpeed = 0.45;
+controls.autoRotate = false;
+controls.minAzimuthAngle = -1.1; controls.maxAzimuthAngle = 1.1; // keep the plaque and hero cluster facing the viewer
 controls.rotateSpeed = 0.7;
 
 const composer = new EffectComposer(renderer);
@@ -158,7 +181,7 @@ composer.addPass(new OutputPass());
 // ---------- lights ----------
 const hemi = new THREE.HemisphereLight(0xbfd4ff, 0x2a1d2a, 0.7); scene.add(hemi);
 const key = new THREE.DirectionalLight(0xfff1dc, 1.4); key.position.set(3, 6, 5); scene.add(key);
-const warm = new THREE.PointLight(0xffb764, 6, 6, 1.6); warm.position.set(0, 0.2, 0.4); scene.add(warm);
+const warm = new THREE.PointLight(0xffb764, 6, 6, 1.6); warm.position.set(0, -0.2, 0.1); scene.add(warm);
 const rim = new THREE.PointLight(0x7aa7ff, 4, 10, 1.5); rim.position.set(-3, 2, -3); scene.add(rim);
 
 // ---------- dimensions ----------
@@ -175,11 +198,21 @@ const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9b25a, metalness: 1, 
 // ---------- glass ----------
 const glassGeo = new THREE.SphereGeometry(R, 96, 64, 0, Math.PI * 2, 0, Math.acos(GY / R));
 const glass = new THREE.Mesh(glassGeo, new THREE.MeshPhysicalMaterial({
-  color: 0xffffff, transmission: 1, thickness: 0.25, ior: 1.22, roughness: 0.03, metalness: 0,
-  clearcoat: 1, clearcoatRoughness: 0.05, specularIntensity: 1, envMapIntensity: 0.55, depthWrite: false,
+  color: 0xffffff, transmission: 1, thickness: 0.3, ior: 1.5, roughness: 0.0, metalness: 0,
+  specularIntensity: 0.8, envMapIntensity: 0.9, depthWrite: false,
 }));
 glass.renderOrder = 2;
 globe.add(glass);
+// fresnel rim: the edge of the dome catches light, the middle stays clear
+const rimUniforms = { uColor: { value: new THREE.Color(0xcfe0ff) }, uStrength: { value: 0.55 } };
+const glassRim = new THREE.Mesh(glassGeo, new THREE.ShaderMaterial({
+  uniforms: rimUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `varying vec3 vN; varying vec3 vV;
+    void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 uColor; uniform float uStrength; varying vec3 vN; varying vec3 vV;
+    void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0); gl_FragColor = vec4(uColor * f * uStrength, 1.0); }`,
+}));
+glassRim.scale.setScalar(1.002); glassRim.renderOrder = 4; globe.add(glassRim);
 
 // ---------- ground, road, rink ----------
 const ground = new THREE.Mesh(new THREE.CylinderGeometry(2.33, 2.33, 0.06, 96), snowMat);
@@ -199,15 +232,15 @@ for (let i = 0; i < 28; i++) {
   d.rotation.x = -Math.PI / 2; d.rotation.z = a + Math.PI / 2;
   d.position.set(Math.sin(a) * 1.3, GY + 0.006, Math.cos(a) * 1.3); inside.add(d);
 }
-const RINK = new THREE.Vector3(0, GY, 0.55);
-const rink = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.02, 64),
+const RINK = new THREE.Vector3(0, GY, 0.64);
+const rink = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.02, 64),
   new THREE.MeshPhysicalMaterial({ color: 0xcfe7ff, roughness: 0.08, clearcoat: 1, envMapIntensity: 1.4 }));
 rink.position.set(RINK.x, GY + 0.01, RINK.z); inside.add(rink);
-const rinkRail = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.018, 8, 64), goldMat);
+const rinkRail = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.02, 8, 64), goldMat);
 rinkRail.rotation.x = Math.PI / 2; rinkRail.position.set(RINK.x, GY + 0.04, RINK.z); inside.add(rinkRail);
 
 // ---------- the tree ----------
-const tree = new THREE.Group(); tree.position.set(0, GY, -0.35); inside.add(tree);
+const tree = new THREE.Group(); tree.position.set(0, GY, -0.5); tree.scale.setScalar(1.3); inside.add(tree);
 const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.16, 12), mat(0x5a3a22));
 trunk.position.y = 0.08; tree.add(trunk);
 const TIERS = [[0.56, 0.55, 0.12], [0.45, 0.5, 0.45], [0.34, 0.45, 0.75], [0.22, 0.4, 1.02]];
@@ -247,43 +280,85 @@ function windowTextures(cols, rows, wall, litP) {
   g.fillStyle = "rgba(0,0,0,.18)"; for (let y = 0; y < rows; y++) g.fillRect(0, y * ch + ch - 2, W, 2);
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
     const lit = srand() < litP, px = x * cw + 4, py = y * ch + 4;
-    g.fillStyle = lit ? "#ffe2a0" : "#252a38"; g.fillRect(px, py, cw - 8, ch - 8);
-    if (lit) { ge.fillStyle = srand() < 0.15 ? "#ffd0e8" : "#ffc777"; ge.fillRect(px, py, cw - 8, ch - 8); }
+    g.fillStyle = lit ? "#ffd690" : "#1e2130"; g.fillRect(px, py, cw - 8, ch - 8);
+    if (lit) { ge.fillStyle = srand() < 0.12 ? "#ffb0a0" : "#ffb45c"; ge.fillRect(px, py, cw - 8, ch - 8); }
   }
   const t1 = new THREE.CanvasTexture(a), t2 = new THREE.CanvasTexture(e);
   t1.colorSpace = t2.colorSpace = THREE.SRGBColorSpace; t1.magFilter = t2.magFilter = THREE.NearestFilter;
   return [t1, t2];
 }
-const WALLS = ["#8a3d2f", "#6e4635", "#c2ae92", "#7d8592", "#545b69", "#9c5a3c", "#b8a07c"];
+const BRICK = ["#7a2f24", "#5e2a22", "#8b3a2a", "#6b3a2c", "#4f2a26"];
+const STONE = ["#b9a688", "#a89478", "#8d8a86"];
 const buildingMats = [];
-function building(w, d, h, wall, litP = 0.55) {
-  const [map, emap] = windowTextures(Math.max(2, Math.round(w / 0.075)), Math.max(3, Math.round(h / 0.09)), wall, litP);
-  const m = new THREE.MeshStandardMaterial({ map, emissiveMap: emap, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.8 });
+const copperMat = mat(0x5fa58a, { roughness: 0.55, metalness: 0.3 });
+const woodMat = mat(0x6b4a32, { roughness: 0.9 });
+const ironMat = mat(0x1a1c22, { roughness: 0.6, metalness: 0.4 });
+function snowCap(w, d) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w + 0.035, 0.05, d + 0.035, 3, 0.022), snowMat);
+  return m;
+}
+function block(w, d, h, wall, litP) {
+  const [map, emap] = windowTextures(Math.max(2, Math.round(w / 0.07)), Math.max(3, Math.round(h / 0.085)), wall, litP);
+  const m = new THREE.MeshStandardMaterial({ map, emissiveMap: emap, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.85 });
   buildingMats.push(m);
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+}
+// kind: "tower" (setbacks, water tower or copper top) or "brownstone" (low, stoop, fire escape)
+function building(w, d, h, wall, litP = 0.42, kind = "tower") {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); body.position.y = h / 2; g.add(body);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.03, d + 0.02), snowMat); roof.position.y = h + 0.012; g.add(roof);
+  let y = 0, cw = w, cd = d, hh = h;
+  const tiers = kind === "tower" && h > 0.9 ? [0.62, 0.25, 0.13] : [1];
+  tiers.forEach((f, i) => {
+    const th = h * f, b = block(cw, cd, th, wall, litP); b.position.y = y + th / 2; g.add(b);
+    const cap = snowCap(cw, cd); cap.position.y = y + th + 0.012; g.add(cap);
+    y += th; cw *= 0.74; cd *= 0.74;
+  });
+  if (kind === "tower") {
+    if (srand() < 0.5) { // water tower on stilts
+      const wt = new THREE.Group(); wt.position.set(srand(-0.3, 0.3) * cw, y + 0.03, 0);
+      for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.06, 4), ironMat); leg.position.set(x * 0.025, 0.03, z * 0.025); wt.add(leg);
+      }
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.07, 14), woodMat); tank.position.y = 0.095; wt.add(tank);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.046, 0.04, 14), snowMat); roof.position.y = 0.15; wt.add(roof);
+      g.add(wt);
+    } else { // green copper pyramid roof
+      const top = new THREE.Mesh(new THREE.ConeGeometry(Math.min(cw, cd) * 0.6, 0.16, 4), copperMat);
+      top.rotation.y = Math.PI / 4; top.position.y = y + 0.1; g.add(top);
+    }
+  } else {
+    // stoop + fire escape zigzag on the front
+    const stoop = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.06), mat(0x6e5a4a)); stoop.position.set(0, 0.02, d / 2 + 0.03); g.add(stoop);
+    for (let k = 0; k < 2; k++) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.008, 0.03), ironMat); p.position.set(w * 0.15, h * (0.4 + k * 0.28), d / 2 + 0.015); g.add(p);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 0.025, 0.003), ironMat); rail.position.set(w * 0.15, h * (0.4 + k * 0.28) + 0.015, d / 2 + 0.03); g.add(rail);
+    }
+  }
   return g;
 }
 const city = new THREE.Group(); inside.add(city);
-for (let deg = 45; deg <= 315; deg += 18) {
-  if (Math.abs(deg - 158) < 14) continue;
-  const a = THREE.MathUtils.degToRad(deg + srand(-3, 3));
-  const r = srand(1.74, 1.9), w = srand(0.3, 0.44), d = srand(0.28, 0.36);
-  const front = Math.min(Math.abs(deg - 0), Math.abs(deg - 360)) < 80;
-  let h = front ? srand(0.55, 0.95) : srand(0.85, 1.8);
+// tall towers at the back, stepping down toward the camera; a clear front-centre gap shows the tree and rink
+for (let deg = 62; deg <= 298; deg += 16) {
+  if (Math.abs(deg - 164) < 12) continue; // room for the Empire State Building
+  const a = THREE.MathUtils.degToRad(deg + srand(-2.5, 2.5));
+  const back = (1 - Math.cos(a)) / 2;           // 0 = front, 1 = straight behind
+  const brown = back < 0.42;
+  const r = brown ? srand(1.7, 1.82) : srand(1.72, 1.9);
+  const w = brown ? srand(0.26, 0.34) : srand(0.3, 0.42), d = srand(0.26, 0.34);
+  let h = brown ? srand(0.28, 0.42) : 0.45 + back * 1.15 + srand(-0.12, 0.18);
   const dc = Math.hypot(r + d / 2, w / 2);
-  const top = Math.sqrt(RIN * RIN - dc * dc) - 0.1;
-  h = Math.max(0.35, Math.min(h, top - GY));
-  const b = building(w, d, h, WALLS[Math.floor(srand(0, WALLS.length))]);
-  b.position.set(Math.sin(a) * r, GY, Math.cos(a) * r); b.rotation.y = a; city.add(b);
+  const top = Math.sqrt(RIN * RIN - dc * dc) - 0.22;
+  h = Math.max(0.28, Math.min(h, top - GY));
+  const wall = brown ? BRICK[Math.floor(srand(0, BRICK.length))] : (srand() < 0.55 ? BRICK : STONE)[Math.floor(srand(0, 3))];
+  const b = building(w, d, h, wall, brown ? 0.5 : 0.4, brown ? "brownstone" : "tower");
+  b.position.set(Math.sin(a) * r, GY, Math.cos(a) * r); b.rotation.y = a + Math.PI; city.add(b);
 }
 // Empire State Building, lit red and green for Christmas
-const esb = new THREE.Group(); esb.position.set(Math.sin(2.75) * 1.5, GY, Math.cos(2.75) * 1.5); esb.rotation.y = 2.75; city.add(esb);
+const esb = new THREE.Group(); esb.position.set(Math.sin(2.86) * 1.55, GY, Math.cos(2.86) * 1.55); esb.rotation.y = 2.86 + Math.PI; city.add(esb);
 {
   let y = 0;
   const tiers = [[0.46, 0.34, 1.2, 0.6], [0.34, 0.26, 0.38, 0.55], [0.24, 0.2, 0.22, 0.5]];
-  for (const [w, d, h, lit] of tiers) { const b = building(w, d, h, "#b9ae98", lit); b.position.y = y; esb.add(b); y += h + 0.02; }
+  for (const [w, d, h, lit] of tiers) { const b = block(w, d, h, "#c9bc9f", lit * 0.8); b.position.y = y + h / 2; esb.add(b); const cap = snowCap(w, d); cap.position.y = y + h + 0.012; esb.add(cap); y += h + 0.02; }
   const crownMat = new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0xff3048, emissiveIntensity: 2.4 });
   const crown2 = new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0x2cff7a, emissiveIntensity: 2.2 });
   const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.14), crownMat); c1.position.y = y + 0.06; esb.add(c1);
@@ -292,6 +367,35 @@ const esb = new THREE.Group(); esb.position.set(Math.sin(2.75) * 1.5, GY, Math.c
   const tipL = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4050 })); tipL.position.y = y + 0.55; esb.add(tipL);
   esb.userData.crowns = [crownMat, crown2];
 }
+// billboards on the inner faces of a few towers (bright in Times Square mode)
+const billboards = [];
+for (const [deg, text, bg, fg] of [[110, "I ♥ NY", "#ff2d7a", "#fff"], [126, "JOY", "#22d3ee", "#102030"], [238, "XMAS", "#ffd23f", "#7a1020"], [254, "NYC", "#8b5cf6", "#fff"]]) {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 160;
+  const g = c.getContext("2d"); g.fillStyle = bg; g.fillRect(0, 0, 256, 160);
+  g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 8; g.strokeRect(6, 6, 244, 148);
+  g.fillStyle = fg; g.font = "bold 70px Inter, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 128, 84);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.16), new THREE.MeshBasicMaterial({ map: tex, toneMapped: true }));
+  const a = THREE.MathUtils.degToRad(deg);
+  m.position.set(Math.sin(a) * 1.53, GY + 0.5, Math.cos(a) * 1.53); m.rotation.y = a + Math.PI;
+  m.userData.hue = billboards.length * 0.25; city.add(m); billboards.push(m);
+}
+// warm pools of light on the snow (cheap additive discs instead of many real lights)
+const glowTex = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.4, "rgba(255,255,255,.45)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+})();
+const glows = [];
+function groundGlow(x, z, r, color, k) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2),
+    new THREE.MeshBasicMaterial({ map: glowTex, color: new THREE.Color(color).multiplyScalar(k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, GY + 0.015, z); m.userData.base = k; m.userData.color = color;
+  inside.add(m); glows.push(m); return m;
+}
+groundGlow(0, -0.5, 1.0, 0xffa95a, 0.55);       // under the tree
+groundGlow(RINK.x, RINK.z, 0.6, 0xbfd8ff, 0.35);  // rink sheen
 // street lamps and a snowman
 const lampMat = new THREE.MeshBasicMaterial({ color: 0xffd58a });
 for (const deg of [-26, 26, 152, 208]) {
@@ -300,7 +404,11 @@ for (const deg of [-26, 26, 152, 208]) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.42, 6), mat(0x1c1f26, { metalness: 0.6, roughness: 0.4 }));
   pole.position.y = 0.21; g.add(pole);
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), lampMat); lamp.position.y = 0.44; g.add(lamp);
+  const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.011, 8, 16), mat(0x1f6b3d)); wreath.position.y = 0.3; g.add(wreath);
+  const bow = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), mat(0xc8344a)); bow.position.set(0, 0.27, 0.01); g.add(bow);
+  g.rotation.y = a; g.scale.setScalar(1.5);
   inside.add(g);
+  groundGlow(Math.sin(a) * r, Math.cos(a) * r, 0.32, 0xffb36b, 0.9);
 }
 {
   const sm = new THREE.Group(); sm.position.set(-0.72, GY, 0.62);
@@ -310,7 +418,7 @@ for (const deg of [-26, 26, 152, 208]) {
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.01, 0.05, 8), mat(0xff7a1a)); nose.rotation.x = Math.PI / 2; nose.position.set(0, 0.3, 0.06); sm.add(nose);
   const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 12), mat(0x111111)); hat.position.y = 0.36; sm.add(hat);
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 8, 20), mat(0xc8344a)); scarf.rotation.x = Math.PI / 2; scarf.position.y = 0.255; sm.add(scarf);
-  sm.rotation.y = 0.5; inside.add(sm);
+  sm.scale.setScalar(1.9); sm.position.set(-0.78, GY, 0.55); sm.rotation.y = 0.5; inside.add(sm);
 }
 // skaters
 const SCARVES = [0xc8344a, 0x2f7de1, 0xf0b429, 0x2bb673, 0xe86fb0];
@@ -321,7 +429,7 @@ for (let i = 0; i < 5; i++) {
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 10), mat(0xf1c9a5)); head.position.y = 0.135; g.add(head);
   const hat = new THREE.Mesh(new THREE.SphereGeometry(0.025, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat(SCARVES[i])); hat.position.y = 0.14; g.add(hat);
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 6, 16), mat(SCARVES[i])); scarf.rotation.x = Math.PI / 2; scarf.position.y = 0.11; g.add(scarf);
-  g.userData = { r: 0.12 + i * 0.055, a: i * 1.3, s: 0.9 - i * 0.08 };
+  g.scale.setScalar(1.8); g.userData = { r: 0.1 + i * 0.055, a: i * 1.3, s: 0.9 - i * 0.08 };
   skaters.push(g); inside.add(g);
 }
 // taxis
@@ -336,26 +444,34 @@ for (let i = 0; i < 2; i++) {
   for (const z of [-0.025, 0.025]) {
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.012, 0.014), new THREE.MeshBasicMaterial({ color: 0xffffe0 })); hl.position.set(0.081, 0.04, z); g.add(hl);
   }
-  g.userData = { a: i * Math.PI + 0.4, r: i ? 1.36 : 1.24, dir: i ? -1 : 1 };
+  g.scale.setScalar(1.7); g.userData = { a: i * Math.PI + 0.4, r: i ? 1.36 : 1.24, dir: i ? -1 : 1 };
   taxis.push(g); inside.add(g);
 }
 
 // ---------- the music-box base ----------
 const base = new THREE.Group(); globe.add(base);
-const profile = [[2.36, -0.9], [2.43, -0.96], [2.55, -1.08], [2.63, -1.2], [2.65, -1.26], [2.65, -1.94], [2.71, -2.02], [2.82, -2.1], [2.87, -2.2], [2.87, -2.32], [2.8, -2.37], [0, -2.37]]
+const profile = [[2.36, -0.9], [2.43, -0.96], [2.55, -1.08], [2.63, -1.2], [2.65, -1.26], [2.65, -1.74], [2.71, -1.82], [2.82, -1.9], [2.87, -2.0], [2.87, -2.12], [2.8, -2.17], [0, -2.17]]
   .reverse().map(([x, y]) => new THREE.Vector2(x, y));
 const baseMat = new THREE.MeshPhysicalMaterial({ color: 0x18402f, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.12 });
 base.add(new THREE.Mesh(new THREE.LatheGeometry(profile, 128), baseMat));
-for (const [r, y, t] of [[2.37, -0.92, 0.035], [2.655, -1.27, 0.025], [2.655, -1.93, 0.025], [2.875, -2.2, 0.03]]) {
+for (const [r, y, t] of [[2.37, -0.92, 0.035], [2.655, -1.27, 0.025], [2.655, -1.73, 0.025], [2.875, -2.0, 0.03]]) {
   const tr = new THREE.Mesh(new THREE.TorusGeometry(r, t, 12, 160), goldMat); tr.rotation.x = Math.PI / 2; tr.position.y = y; base.add(tr);
 }
 // plaque (curved, follows the base)
 const plaqueCanvas = document.createElement("canvas"); plaqueCanvas.width = 1400; plaqueCanvas.height = 300;
 const plaqueTex = new THREE.CanvasTexture(plaqueCanvas); plaqueTex.colorSpace = THREE.SRGBColorSpace; plaqueTex.anisotropy = 8;
 const PLAQUE_W = 2.3;
-const plaque = new THREE.Mesh(new THREE.CylinderGeometry(2.66, 2.66, 0.5, 64, 1, true, -PLAQUE_W / 2.66 / 2, PLAQUE_W / 2.66),
+const plaque = new THREE.Mesh(new THREE.CylinderGeometry(2.68, 2.68, 0.36, 64, 1, true, -PLAQUE_W / 2.68 / 2, PLAQUE_W / 2.68),
   new THREE.MeshStandardMaterial({ map: plaqueTex, metalness: 0.5, roughness: 0.35 }));
-plaque.position.y = -1.6; base.add(plaque);
+plaque.position.y = -1.5; base.add(plaque);
+const plaqueFrame = new THREE.Mesh(new THREE.CylinderGeometry(2.668, 2.668, 0.42, 64, 1, false, -(PLAQUE_W + 0.12) / 2.668 / 2, (PLAQUE_W + 0.12) / 2.668), goldMat);
+plaqueFrame.position.y = -1.5; base.add(plaqueFrame);
+// embossed gold snowflakes around the lower band
+for (let i = 0; i < 20; i++) {
+  const a = (i / 20) * Math.PI * 2 + Math.PI / 20, f = new THREE.Group();
+  for (let k = 0; k < 3; k++) { const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.11, 0.012), goldMat); bar.rotation.z = k * Math.PI / 3; f.add(bar); }
+  f.position.set(Math.sin(a) * 2.78, -1.87, Math.cos(a) * 2.78); f.rotation.y = a; f.rotation.x = -0.5; base.add(f);
+}
 function drawPlaque(line2) {
   const g = plaqueCanvas.getContext("2d"), W = plaqueCanvas.width, H = plaqueCanvas.height;
   const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, "#e9cf86"); bg.addColorStop(0.5, "#c99a45"); bg.addColorStop(1, "#e3c477");
@@ -368,7 +484,7 @@ function drawPlaque(line2) {
   plaqueTex.needsUpdate = true;
 }
 // lever (left side): changes the lights
-const lever = new THREE.Group(); lever.position.set(-2.66, -1.5, 0.15); base.add(lever);
+const lever = new THREE.Group(); lever.position.set(-2.66, -1.45, 0.35); lever.scale.setScalar(1.8); base.add(lever);
 {
   const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 24), goldMat); plate.rotation.z = Math.PI / 2; lever.add(plate);
   const arm = new THREE.Group(); lever.add(arm); lever.userData.arm = arm;
@@ -378,7 +494,7 @@ const lever = new THREE.Group(); lever.position.set(-2.66, -1.5, 0.15); base.add
   knob.position.set(-0.44, 0.24, 0); arm.add(knob);
 }
 // winding key (back): music box on/off
-const windKey = new THREE.Group(); windKey.position.set(0, -1.6, -2.66); base.add(windKey);
+const windKey = new THREE.Group(); windKey.position.set(0, -1.5, -2.66); base.add(windKey);
 {
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 12), goldMat); shaft.rotation.x = Math.PI / 2; shaft.position.z = -0.11; windKey.add(shaft);
   const bowL = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.026, 12, 32), goldMat); bowL.position.set(-0.11, 0, -0.24); windKey.add(bowL);
@@ -387,7 +503,7 @@ const windKey = new THREE.Group(); windKey.position.set(0, -1.6, -2.66); base.ad
 const pickables = [{ obj: lever, act: () => nextLight() }, { obj: windKey, act: () => toggleMusic() }];
 
 // ---------- snow inside the globe ----------
-const N = COARSE ? 1300 : 1900;
+const N = COARSE ? 800 : 1150;
 const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3), sizes = new Float32Array(N), settled = new Uint8Array(N);
 function randomInside() {
   for (;;) {
@@ -397,7 +513,7 @@ function randomInside() {
 }
 for (let i = 0; i < N; i++) {
   const [x, y, z] = randomInside(); pos.set([x, y, z], i * 3);
-  sizes[i] = rand(0.018, 0.05) * (Math.random() < 0.08 ? 1.7 : 1);
+  sizes[i] = rand(0.028, 0.06) * (Math.random() < 0.12 ? 1.8 : 1);
 }
 const snowGeo = new THREE.BufferGeometry();
 snowGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -447,6 +563,7 @@ function updateSnow(dt, t) {
     vy -= 0.5 * dt;
     vx += (Math.sin(t * 0.7 + y * 2.1 + i) * 0.12 - z * swirl) * dt * 4;
     vz += (Math.cos(t * 0.6 + x * 1.9 + i * 0.7) * 0.12 + x * swirl) * dt * 4;
+    vx -= x * swirl * 0.9; vz -= z * swirl * 0.9; // centripetal pull so the swirl does not pile snow on the glass
     vx *= drag; vy *= drag; vz *= drag;
     x += vx * dt; y += vy * dt; z += vz * dt;
     const d = Math.hypot(x, y, z);
@@ -454,6 +571,7 @@ function updateSnow(dt, t) {
       const nx = x / d, ny = y / d, nz = z / d, s = RIN / d; x *= s; y *= s; z *= s;
       const dot = vx * nx + vy * ny + vz * nz;
       if (dot > 0) { vx -= 1.6 * dot * nx; vy -= 1.6 * dot * ny; vz -= 1.6 * dot * nz; }
+      vx *= 0.5; vz *= 0.5; x *= 0.985; z *= 0.985;
     }
     if (y < GY + 0.012) {
       y = GY + 0.012;
@@ -475,14 +593,18 @@ const MODES = ["Holiday glow", "Midnight snow", "Times Square"];
 let mode = 0;
 function applyMode() {
   scene.background = SKIES[mode];
-  hemi.intensity = [0.5, 0.22, 0.32][mode];
+  hemi.intensity = [0.5, 0.3, 0.32][mode];
+  hemi.color.set([0xbfd4ff, 0x9fb8ff, 0xd0b0ff][mode]);
   key.intensity = [1.0, 0.3, 0.5][mode];
-  warm.intensity = [2.5, 4, 2.5][mode];
-  warm.color.set([0xffb764, 0xffc98a, 0xff7ad9][mode]);
+  warm.intensity = [2.5, 2.5, 3][mode];
+  warm.color.set([0xffb764, 0x8fb0ff, 0xff7ad9][mode]);
   rim.color.set([0x7aa7ff, 0x4d6cff, 0x7a5cff][mode]);
   bloom.strength = [0.35, 0.55, 0.5][mode];
   scene.environmentIntensity = [0.55, 0.25, 0.4][mode];
-  for (const m of buildingMats) m.emissiveIntensity = [0.6, 1.1, 0.9][mode];
+  for (const m of buildingMats) m.emissiveIntensity = [0.6, 0.32, 0.8][mode];
+  rimUniforms.uColor.value.set([0xcfe0ff, 0x9fc0ff, 0xff7ad9][mode]); rimUniforms.uStrength.value = [0.55, 0.7, 0.9][mode];
+  for (const g of glows) g.material.color.set(mode === 1 ? 0x7f9fff : g.userData.color).multiplyScalar(g.userData.base * (mode === 1 ? 0.5 : 1));
+  for (const b of billboards) b.material.color.setScalar([0.75, 0.35, 2.2][mode]);
   lever.userData.target = [-0.55, 0, 0.55][mode];
 }
 function nextLight() { mode = (mode + 1) % MODES.length; applyMode(); toast("💡 " + MODES[mode]); clickSound(); }
@@ -683,7 +805,7 @@ function resize() {
   renderer.setSize(w, h, false); composer.setSize(w, h); bloom.setSize(w, h);
   camera.aspect = asp;
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const dist = Math.max(6.2 / (2 * tanH), 6.6 / (2 * tanH * asp)) * 1.18;
+  const dist = Math.max(6.6 / (2 * tanH), 6.3 / (2 * tanH * asp));
   camera.position.setLength(dist); controls.minDistance = dist * 0.72; controls.maxDistance = dist * 1.35;
   camera.updateProjectionMatrix();
   snowMatP.uniforms.uScale.value = h * renderer.getPixelRatio() / (2 * tanH);
@@ -712,6 +834,12 @@ function frame() {
   star.rotation.y = t * 0.8;
   if (mode === 2) for (let i = 0; i < buildingMats.length; i++) buildingMats[i].emissive.setHSL((i * 0.13 + t * 0.1) % 1, 0.6, 0.75);
   else for (const m of buildingMats) m.emissive.set(0xffffff);
+  if (mode === 2) {
+    const pulse = 1.8 + 0.6 * Math.sin(t * 4);
+    for (const b of billboards) b.material.color.setHSL((b.userData.hue + t * 0.08) % 1, 0.25, 0.5).multiplyScalar(pulse * 2);
+    for (const g of glows) g.material.color.setHSL((g.userData.base * 3 + t * 0.12) % 1, 0.9, 0.55).multiplyScalar(g.userData.base * 1.4);
+    rimUniforms.uColor.value.setHSL((t * 0.07) % 1, 0.8, 0.65);
+  }
   const [cr1, cr2] = esb.userData.crowns; const sw = Math.sin(t * 1.5) > 0;
   cr1.emissive.set(sw ? 0xff3048 : 0x2cff7a); cr2.emissive.set(sw ? 0x2cff7a : 0xff3048);
   // music-box motion: skaters and taxis move while it plays
