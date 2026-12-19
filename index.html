@@ -786,14 +786,26 @@ function toggleMusic(force) {
   if (playing) { noteT = actx.currentTime + 0.08; noteIdx = 0; beatPos = 0; timer = setInterval(scheduler, 60); scheduler(); }
   else clearInterval(timer);
 }
+// shake: a soft water swish inside the glass plus a rising music-box sparkle in C major,
+// in tune with the Jingle Bells melody instead of random high pings over a hiss
+const SPARKLE = [79, 81, 84, 86, 88, 91, 93, 96]; // C-major pentatonic, G5..C7
+let lastShakeSound = 0;
 function shakeSound(e) {
-  const len = 0.5, buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
-  const s = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain();
-  s.buffer = buf; bp.type = "bandpass"; bp.frequency.value = 5200; bp.Q.value = 0.8; g.gain.value = 0.12 * Math.min(1, e);
-  s.connect(bp); bp.connect(g); g.connect(master); s.start();
   const t = actx.currentTime;
-  for (let i = 0; i < 4; i++) tine(t + i * 0.07 + Math.random() * 0.03, 88 + Math.floor(Math.random() * 8), 0.05);
+  if (t - lastShakeSound < 0.45) return; // a phone shake fires many events; play one phrase, not a pile-up
+  lastShakeSound = t;
+  const k = Math.min(1, e);
+  // swish: low-passed noise whose filter sweeps up and back like water sloshing
+  const len = 0.9, buf = actx.createBuffer(1, actx.sampleRate * len, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = actx.createBufferSource(), lp = actx.createBiquadFilter(), g = actx.createGain();
+  s.buffer = buf; lp.type = "lowpass"; lp.Q.value = 0.7;
+  lp.frequency.setValueAtTime(500, t); lp.frequency.exponentialRampToValueAtTime(1800, t + 0.25); lp.frequency.exponentialRampToValueAtTime(420, t + len);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.07 * k, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  s.connect(lp); lp.connect(g); g.connect(master); s.start(t); s.stop(t + len);
+  // sparkle: 5 soft notes rising through the scale, starting a little higher for a bigger shake
+  const start = Math.floor(Math.random() * 2) + (k > 0.7 ? 1 : 0);
+  for (let i = 0; i < 5; i++) tine(t + 0.08 + i * 0.075, SPARKLE[start + i], 0.045 * (1 - i * 0.12));
 }
 function clickSound() { ensureAudio(); const t = actx.currentTime; tine(t, 96, 0.05); }
 
