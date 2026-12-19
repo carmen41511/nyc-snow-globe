@@ -27,7 +27,7 @@
   .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom));
     display: flex; gap: 8px; padding: 8px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(10px);
     border: 1px solid rgba(255,255,255,.1); width: max-content; max-width: 96vw; flex-wrap: wrap; justify-content: center; }
-  @media (max-width: 560px) { .bar span.long { display: none; } .bar span.short { display: inline; } #toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); } .bar { border-radius: 22px; gap: 6px; } .bar button { padding: 8px 11px; font-size: 13px; } #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px); } #dl { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 124px); } }
+  @media (max-width: 560px) { .bar span.long { display: none; } .bar span.short { display: inline; } #toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); } .bar { border-radius: 22px; gap: 6px; } .bar button { padding: 8px 11px; font-size: 13px; } #recLbl { display: none; } #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px); } #dl { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 124px); } }
   .bar button { all: unset; cursor: pointer; white-space: nowrap; padding: 9px 13px; border-radius: 999px; font-size: 14px;
     background: rgba(255,255,255,.07); color: var(--ink); transition: background .2s; }
   .bar button:hover { background: rgba(255,255,255,.16); }
@@ -206,15 +206,31 @@ const glass = new THREE.Mesh(glassGeo, new THREE.MeshPhysicalMaterial({
 glass.renderOrder = 2;
 globe.add(glass);
 // fresnel rim: the edge of the dome catches light, the middle stays clear
-const rimUniforms = { uColor: { value: new THREE.Color(0xcfe0ff) }, uStrength: { value: 0.55 } };
+const rimUniforms = { uColor: { value: new THREE.Color(0xeef3ff) }, uStrength: { value: 0.28 } };
 const glassRim = new THREE.Mesh(glassGeo, new THREE.ShaderMaterial({
   uniforms: rimUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   vertexShader: `varying vec3 vN; varying vec3 vV;
     void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
   fragmentShader: `uniform vec3 uColor; uniform float uStrength; varying vec3 vN; varying vec3 vV;
-    void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0); gl_FragColor = vec4(uColor * f * uStrength, 1.0); }`,
+    void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 4.5); gl_FragColor = vec4(uColor * f * uStrength, 1.0); }`,
 }));
 glassRim.scale.setScalar(1.002); glassRim.renderOrder = 4; globe.add(glassRim);
+// crisp curved highlight streaks on the glass, turned to face the viewer like a real reflection
+const streaks = new THREE.Group(); globe.add(streaks);
+{
+  const sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uK: { value: 1 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uK; varying vec2 vUv; void main(){ float a = pow(sin(3.14159 * vUv.x), 1.6) * uK; gl_FragColor = vec4(vec3(a), 1.0); }` });
+  const arc = (a0, a1, lift, w, k) => {
+    const pts = [];
+    for (let i = 0; i <= 40; i++) { const a = a0 + (a1 - a0) * i / 40; pts.push(new THREE.Vector3(-Math.sin(a) * 0.78, Math.cos(a) * 0.78, lift).normalize().multiplyScalar(R * 1.004)); }
+    const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, w, 6), sm.clone());
+    m.material.uniforms.uK.value = k; m.renderOrder = 5; streaks.add(m);
+  };
+  arc(0.25, 1.05, 0.62, 0.016, 0.55);   // long upper-left streak
+  arc(0.45, 0.85, 0.5, 0.009, 0.35);    // thinner inner one
+}
 
 // ---------- ground, road, rink ----------
 const ground = new THREE.Mesh(new THREE.CylinderGeometry(2.33, 2.33, 0.06, 96), snowMat);
@@ -236,10 +252,12 @@ for (let i = 0; i < 28; i++) {
 }
 const RINK = new THREE.Vector3(0, GY, 0.64);
 const rink = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.02, 64),
-  new THREE.MeshPhysicalMaterial({ color: 0xcfe7ff, roughness: 0.08, clearcoat: 1, envMapIntensity: 1.4 }));
+  new THREE.MeshPhysicalMaterial({ color: 0x8ec2ee, roughness: 0.05, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2.2 }));
 rink.position.set(RINK.x, GY + 0.01, RINK.z); inside.add(rink);
 const rinkRail = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.02, 8, 64), goldMat);
 rinkRail.rotation.x = Math.PI / 2; rinkRail.position.set(RINK.x, GY + 0.04, RINK.z); inside.add(rinkRail);
+const rinkWall = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.035, 64, 1, true), mat(0xffffff, { roughness: 0.4 }));
+rinkWall.position.set(RINK.x, GY + 0.02, RINK.z); inside.add(rinkWall);
 
 // ---------- the tree ----------
 const tree = new THREE.Group(); tree.position.set(0, GY, -0.5); tree.scale.setScalar(1.3); inside.add(tree);
@@ -269,7 +287,7 @@ for (let i = 0; i < 10; i++) {
   i ? starShape.lineTo(x, y) : starShape.moveTo(x, y);
 }
 const star = new THREE.Mesh(new THREE.ExtrudeGeometry(starShape, { depth: 0.025, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2 }),
-  new THREE.MeshStandardMaterial({ color: 0xffd36a, emissive: 0xffc24a, emissiveIntensity: 2.2, metalness: 0.6, roughness: 0.3 }));
+  new THREE.MeshStandardMaterial({ color: 0xffd36a, emissive: 0xffc24a, emissiveIntensity: 1.1, metalness: 0.6, roughness: 0.3 }));
 star.geometry.center(); star.position.y = 1.52; tree.add(star);
 
 // ---------- skyline ----------
@@ -341,7 +359,7 @@ function building(w, d, h, wall, litP = 0.42, kind = "tower") {
 const city = new THREE.Group(); inside.add(city);
 // tall towers at the back, stepping down toward the camera; a clear front-centre gap shows the tree and rink
 for (let deg = 62; deg <= 298; deg += 16) {
-  if (Math.abs(deg - 164) < 12) continue; // room for the Empire State Building
+  if (Math.abs(deg - 140) < 10) continue; // room for the Empire State Building
   const a = THREE.MathUtils.degToRad(deg + srand(-2.5, 2.5));
   const back = (1 - Math.cos(a)) / 2;           // 0 = front, 1 = straight behind
   const brown = back < 0.42;
@@ -356,10 +374,11 @@ for (let deg = 62; deg <= 298; deg += 16) {
   b.position.set(Math.sin(a) * r, GY, Math.cos(a) * r); b.rotation.y = a + Math.PI; city.add(b);
 }
 // Empire State Building, lit red and green for Christmas
-const esb = new THREE.Group(); esb.position.set(Math.sin(2.86) * 1.55, GY, Math.cos(2.86) * 1.55); esb.rotation.y = 2.86 + Math.PI; city.add(esb);
+const ESB_A = THREE.MathUtils.degToRad(140); // back and to the right of the tree
+const esb = new THREE.Group(); esb.position.set(Math.sin(ESB_A) * 1.45, GY, Math.cos(ESB_A) * 1.45); esb.rotation.y = ESB_A + Math.PI; city.add(esb);
 {
   let y = 0;
-  const tiers = [[0.46, 0.34, 1.2, 0.6], [0.34, 0.26, 0.38, 0.55], [0.24, 0.2, 0.22, 0.5]];
+  const tiers = [[0.46, 0.34, 1.42, 0.6], [0.34, 0.26, 0.4, 0.55], [0.24, 0.2, 0.22, 0.5]];
   for (const [w, d, h, lit] of tiers) { const b = block(w, d, h, "#c9bc9f", lit * 0.8); b.position.y = y + h / 2; esb.add(b); const cap = snowCap(w, d); cap.position.y = y + h + 0.012; esb.add(cap); y += h + 0.02; }
   const crownMat = new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0xff3048, emissiveIntensity: 2.4 });
   const crown2 = new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0x2cff7a, emissiveIntensity: 2.2 });
@@ -377,9 +396,9 @@ for (const [deg, text, bg, fg] of [[110, "I ♥ NY", "#ff2d7a", "#fff"], [126, "
   g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 8; g.strokeRect(6, 6, 244, 148);
   g.fillStyle = fg; g.font = "bold 70px Inter, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 128, 84);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.16), new THREE.MeshBasicMaterial({ map: tex, toneMapped: true }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.29), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
   const a = THREE.MathUtils.degToRad(deg);
-  m.position.set(Math.sin(a) * 1.53, GY + 0.5, Math.cos(a) * 1.53); m.rotation.y = a + Math.PI;
+  m.position.set(Math.sin(a) * 1.5, GY + 0.62, Math.cos(a) * 1.5); m.rotation.y = a + Math.PI;
   m.userData.hue = billboards.length * 0.25; city.add(m); billboards.push(m);
 }
 // warm pools of light on the snow (cheap additive discs instead of many real lights)
@@ -436,7 +455,7 @@ for (let i = 0; i < 5; i++) {
 }
 // taxis
 const taxis = [];
-for (let i = 0; i < 2; i++) {
+for (let i = 0; i < 4; i++) {
   const g = new THREE.Group();
   const yellow = mat(0xf2c12e, { roughness: 0.35, metalness: 0.2 });
   const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.045, 0.075), yellow); b.position.y = 0.035; g.add(b);
@@ -446,7 +465,7 @@ for (let i = 0; i < 2; i++) {
   for (const z of [-0.025, 0.025]) {
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.012, 0.014), new THREE.MeshBasicMaterial({ color: 0xffffe0 })); hl.position.set(0.081, 0.04, z); g.add(hl);
   }
-  g.scale.setScalar(1.7); g.userData = { a: i * Math.PI + 0.4, r: i ? 1.36 : 1.24, dir: i ? -1 : 1 };
+  g.scale.setScalar(2.4); g.userData = { a: i * Math.PI / 2 + 0.3, r: i % 2 ? 1.36 : 1.24, dir: i % 2 ? -1 : 1 };
   taxis.push(g); inside.add(g);
 }
 
@@ -486,7 +505,7 @@ function drawPlaque(line2) {
   plaqueTex.needsUpdate = true;
 }
 // lever (left side): changes the lights
-const lever = new THREE.Group(); lever.position.set(-2.66, -1.45, 0.35); lever.scale.setScalar(1.8); base.add(lever);
+const lever = new THREE.Group(); lever.position.set(-2.1, -1.45, 1.62); lever.rotation.y = 0.66; lever.scale.setScalar(1.6); base.add(lever);
 {
   const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.03, 24), goldMat); plate.rotation.z = Math.PI / 2; lever.add(plate);
   const arm = new THREE.Group(); lever.add(arm); lever.userData.arm = arm;
@@ -521,12 +540,13 @@ const snowGeo = new THREE.BufferGeometry();
 snowGeo.setAttribute("position", new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
 snowGeo.setAttribute("size", new THREE.BufferAttribute(sizes, 1));
 const snowMatP = new THREE.ShaderMaterial({
-  uniforms: { uScale: { value: 600 } }, transparent: true, depthWrite: false,
-  vertexShader: `attribute float size; uniform float uScale; varying float vA;
+  uniforms: { uScale: { value: 600 }, uFade: { value: 0 } }, transparent: true, depthWrite: false,
+  vertexShader: `attribute float size; uniform float uScale; uniform float uFade; varying float vA;
     void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / -mv.z;
-      vA = clamp(gl_PointSize / 3.0, 0.35, 1.0); gl_Position = projectionMatrix * mv; }`,
+      vA = clamp(gl_PointSize / 3.0, 0.35, 1.0) * smoothstep(uFade - 0.5, uFade + 0.25, -mv.z); // fade flakes right in front of the camera
+      gl_PointSize *= mix(0.6, 1.0, vA); gl_Position = projectionMatrix * mv; }`,
   fragmentShader: `varying float vA; void main(){ float d = length(gl_PointCoord - 0.5);
-    float a = smoothstep(0.5, 0.12, d); if (a < 0.01) discard; gl_FragColor = vec4(1.0, 1.0, 1.0, a * 0.95 * vA); }`,
+    float a = 1.0 - smoothstep(0.12, 0.5, d); if (d > 0.5 || a < 0.01) discard; gl_FragColor = vec4(1.0, 1.0, 1.0, a * 0.95 * vA); }`,
 });
 const snow = new THREE.Points(snowGeo, snowMatP); snow.renderOrder = 3; snow.frustumCulled = false; inside.add(snow);
 
@@ -536,7 +556,7 @@ for (let i = 0; i < BN; i++) { bpos.set([rand(-20, 20), rand(-11, 11), rand(-32,
 const bgGeo = new THREE.BufferGeometry();
 bgGeo.setAttribute("position", new THREE.BufferAttribute(bpos, 3).setUsage(THREE.DynamicDrawUsage));
 bgGeo.setAttribute("size", new THREE.BufferAttribute(bsz, 1));
-const bgSnow = new THREE.Points(bgGeo, snowMatP.clone()); bgSnow.material.uniforms = { uScale: snowMatP.uniforms.uScale };
+const bgSnow = new THREE.Points(bgGeo, snowMatP.clone()); bgSnow.material.uniforms = { uScale: snowMatP.uniforms.uScale, uFade: { value: 0 } };
 bgSnow.frustumCulled = false; camera.add(bgSnow); scene.add(camera);
 
 let energy = 0, wobble = 0;
@@ -563,9 +583,11 @@ function updateSnow(dt, t) {
     let x = pos[k], y = pos[k + 1], z = pos[k + 2];
     let vx = vel[k], vy = vel[k + 1], vz = vel[k + 2];
     vy -= 0.5 * dt;
-    vx += (Math.sin(t * 0.7 + y * 2.1 + i) * 0.12 - z * swirl) * dt * 4;
-    vz += (Math.cos(t * 0.6 + x * 1.9 + i * 0.7) * 0.12 + x * swirl) * dt * 4;
-    vx -= x * swirl * 0.9; vz -= z * swirl * 0.9; // centripetal pull so the swirl does not pile snow on the glass
+    const rr = Math.hypot(x, z) + 1e-4;
+    vx += (Math.sin(t * 0.7 + y * 2.1 + i) * 0.12 - (z / rr) * swirl * 0.9) * dt * 4;   // tangential swirl only, no net inward pull
+    vz += (Math.cos(t * 0.6 + x * 1.9 + i * 0.7) * 0.12 + (x / rr) * swirl * 0.9) * dt * 4;
+    const dd = Math.hypot(x, y, z), edge = dd - (RIN - 0.3);
+    if (edge > 0) { const f = edge * 6 * dt / dd; vx -= x * f; vy -= y * f; vz -= z * f; } // soft cushion near the glass
     vx *= drag; vy *= drag; vz *= drag;
     x += vx * dt; y += vy * dt; z += vz * dt;
     const d = Math.hypot(x, y, z);
@@ -601,12 +623,12 @@ function applyMode() {
   warm.intensity = [2.5, 2.5, 3][mode];
   warm.color.set([0xffb764, 0x8fb0ff, 0xff7ad9][mode]);
   rim.color.set([0x7aa7ff, 0x4d6cff, 0x7a5cff][mode]);
-  bloom.strength = [0.35, 0.55, 0.5][mode];
+  bloom.strength = [0.35, 0.42, 0.45][mode];
   scene.environmentIntensity = [0.55, 0.25, 0.4][mode];
-  for (const m of buildingMats) m.emissiveIntensity = [0.6, 0.32, 0.8][mode];
-  rimUniforms.uColor.value.set([0xcfe0ff, 0x9fc0ff, 0xff7ad9][mode]); rimUniforms.uStrength.value = [0.55, 0.7, 0.9][mode];
+  for (const m of buildingMats) m.emissiveIntensity = [0.6, 0.32, 0.55][mode];
+  rimUniforms.uColor.value.set([0xeef3ff, 0xdde8ff, 0xf6eaff][mode]); rimUniforms.uStrength.value = [0.28, 0.3, 0.3][mode];
   for (const g of glows) g.material.color.set(mode === 1 ? 0x7f9fff : g.userData.color).multiplyScalar(g.userData.base * (mode === 1 ? 0.5 : 1));
-  for (const b of billboards) b.material.color.setScalar([0.75, 0.35, 2.2][mode]);
+  for (const b of billboards) b.material.color.setScalar([0.7, 0.35, 1.25][mode]);
   lever.userData.target = [-0.55, 0, 0.55][mode];
 }
 function nextLight() { mode = (mode + 1) % MODES.length; applyMode(); toast("💡 " + MODES[mode]); clickSound(); }
@@ -825,10 +847,11 @@ function resize() {
   renderer.setSize(w, h, false); composer.setSize(w, h); bloom.setSize(w, h);
   camera.aspect = asp;
   const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const dist = Math.max(7.5 / (2 * tanH), 6.3 / (2 * tanH * asp));
+  const dist = Math.max(7.5 / (2 * tanH), (asp < 0.8 ? 5.85 : 6.3) / (2 * tanH * asp)); // phones: globe ~8% larger
   camera.position.setLength(dist); controls.minDistance = dist * 0.72; controls.maxDistance = dist * 1.35;
   camera.updateProjectionMatrix();
   snowMatP.uniforms.uScale.value = h * renderer.getPixelRatio() / (2 * tanH);
+  snowMatP.uniforms.uFade.value = dist - RIN * 0.62; // flakes nearer than this (front of the dome) fade out
 }
 addEventListener("resize", resize);
 
@@ -841,6 +864,7 @@ function frame() {
   updateSnow(dt, t);
   // wobble the whole globe after a shake
   wobble *= Math.exp(-dt * 3);
+  streaks.lookAt(camera.position);
   globe.rotation.z = Math.sin(t * 22) * 0.035 * wobble; globe.rotation.x = Math.cos(t * 19) * 0.02 * wobble;
   // tree lights
   const c = new THREE.Color();
@@ -852,13 +876,13 @@ function frame() {
   }
   bulbs.instanceColor.needsUpdate = true;
   star.rotation.y = t * 0.8;
-  if (mode === 2) for (let i = 0; i < buildingMats.length; i++) buildingMats[i].emissive.setHSL((i * 0.13 + t * 0.1) % 1, 0.6, 0.75);
+  if (mode === 2) for (let i = 0; i < buildingMats.length; i++) buildingMats[i].emissive.setHSL([0.86, 0.52, 0.14][i % 3], 0.85, 0.62); // magenta / cyan / yellow neon windows
   else for (const m of buildingMats) m.emissive.set(0xffffff);
   if (mode === 2) {
     const pulse = 1.8 + 0.6 * Math.sin(t * 4);
-    for (const b of billboards) b.material.color.setHSL((b.userData.hue + t * 0.08) % 1, 0.25, 0.5).multiplyScalar(pulse * 2);
+    for (const b of billboards) b.material.color.setScalar(0.75 + 0.25 * pulse / 2.4); // keep each sign's own saturated colour
     for (const g of glows) g.material.color.setHSL((g.userData.base * 3 + t * 0.12) % 1, 0.9, 0.55).multiplyScalar(g.userData.base * 1.4);
-    rimUniforms.uColor.value.setHSL((t * 0.07) % 1, 0.8, 0.65);
+    rimUniforms.uColor.value.setHSL((t * 0.07) % 1, 0.35, 0.9);
   }
   const [cr1, cr2] = esb.userData.crowns; const sw = Math.sin(t * 1.5) > 0;
   cr1.emissive.set(sw ? 0xff3048 : 0x2cff7a); cr2.emissive.set(sw ? 0x2cff7a : 0xff3048);
