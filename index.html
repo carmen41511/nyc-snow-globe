@@ -918,7 +918,7 @@ if (GIFT) {
   $("openBtn").onclick = () => { $("openModal").hidden = true; askMotion(); ensureAudio(); actx.resume(); toggleMusic(true); shake(1.3); setTimeout(() => showCaption(GIFT.msg, GIFT.from), 900); };
 }
 if (DEMO) { $("hint").hidden = true; setInterval(() => shake(0.9), 9000); }
-window.__globe = { shake, toggleMusic, nextLight, get mode() { return mode; } };
+window.__globe = { shake, toggleMusic, nextLight, get mode() { return mode; }, scene, bloom, camera };
 </script>
 </body>
 </html>
