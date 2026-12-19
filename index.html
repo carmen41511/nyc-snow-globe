@@ -204,7 +204,7 @@ const glass = new THREE.Mesh(glassGeo, new THREE.MeshPhysicalMaterial({
   color: 0xffffff, transmission: 1, thickness: 0.3, ior: 1.5, roughness: 0.0, metalness: 0,
   // low specular: at roughness 0 the key light's highlight was a few pixels wide and bloomed into a square glare;
   // the rim shader and the highlight streaks carry the "glass" read instead
-  specularIntensity: 0.12, envMapIntensity: 0.9, depthWrite: false,
+  specularIntensity: 0, envMapIntensity: 0.9, depthWrite: false,
 }));
 glass.renderOrder = 2;
 globe.add(glass);
@@ -452,12 +452,12 @@ const tickers = [];
   const words = [["MERRY CHRISTMAS", "#ff3fa4"], ["★", "#ffe14a"], ["HAPPY HOLIDAYS NYC", "#3ee8ff"], ["★", "#ffe14a"]];
   let x = 20; for (const [w, col] of words) { g.fillStyle = col; g.fillText(w, x, 68); x += g.measureText(w).width + 56; }
   g.fillStyle = "rgba(0,0,0,.35)"; for (let yy = 0; yy < 128; yy += 6) g.fillRect(0, yy, 2048, 2); // LED rows
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = 0.17;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = 0.22;
   for (const deg of [100, 260]) {
     const t = tex.clone(); t.needsUpdate = true;
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.18), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.14), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
     const a = THREE.MathUtils.degToRad(deg);
-    m.position.set(Math.sin(a) * 1.44, GY + 0.3, Math.cos(a) * 1.44);
+    m.position.set(Math.sin(a) * 1.44, GY + 0.4, Math.cos(a) * 1.44); // above the brownstones in front, below the billboards
     m.rotation.y = Math.atan2(Math.sin(a + Math.PI), Math.cos(a + Math.PI)) * 0.45; // turned most of the way toward the viewer
     city.add(m); tickers.push(m);
   }
