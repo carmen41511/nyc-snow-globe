@@ -27,11 +27,12 @@
   .bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom));
     display: flex; gap: 8px; padding: 8px; border-radius: 999px; background: var(--glass); backdrop-filter: blur(10px);
     border: 1px solid rgba(255,255,255,.1); width: max-content; max-width: 96vw; flex-wrap: wrap; justify-content: center; }
-  @media (max-width: 560px) { #toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); } .bar { border-radius: 22px; gap: 6px; } .bar button { padding: 8px 11px; font-size: 13px; } #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px); } #dl { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 124px); } }
+  @media (max-width: 560px) { .bar span.long { display: none; } .bar span.short { display: inline; } #toast { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); } .bar { border-radius: 22px; gap: 6px; } .bar button { padding: 8px 11px; font-size: 13px; } #hint { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 104px); } #dl { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 124px); } }
   .bar button { all: unset; cursor: pointer; white-space: nowrap; padding: 9px 13px; border-radius: 999px; font-size: 14px;
     background: rgba(255,255,255,.07); color: var(--ink); transition: background .2s; }
   .bar button:hover { background: rgba(255,255,255,.16); }
   .bar button.on { background: var(--gold); color: #1b1606; }
+  .bar .short { display: none; }
   #hint { position: fixed; left: 0; right: 0; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 62px); text-align: center;
     font-size: 12px; opacity: .6; pointer-events: none; }
   .modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5,8,20,.55); backdrop-filter: blur(4px); z-index: 5; }
@@ -66,11 +67,12 @@
 <div id="hint">Shake your phone · double-tap the globe · drag to spin</div>
 <div class="bar">
   <button id="bShake">❄️ Shake</button>
-  <button id="bMusic">🎵 Music box</button>
+  <button id="bMusic">🎵 Music<span class="long"> box</span></button>
   <button id="bLight">💡 Lights</button>
-  <button id="bWave">👋 Wave to shake</button>
-  <button id="bGift">🎁 Make one for a friend</button>
-  <button id="bRec">⏺ Record</button>
+  <button id="bWave">👋 Wave<span class="long"> to shake</span></button>
+  <button id="bGift">🎁 <span class="long">Make one for a friend</span><span class="short">Gift</span></button>
+  <button id="bRec">⏺ <span id="recLbl">Record</span></button>
+  <button id="bMute" aria-label="Mute sound" title="Mute sound">🔊</button>
 </div>
 <div id="dl" hidden></div>
 <video id="cam" playsinline muted hidden></video>
@@ -610,7 +612,8 @@ function applyMode() {
 function nextLight() { mode = (mode + 1) % MODES.length; applyMode(); toast("💡 " + MODES[mode]); clickSound(); }
 
 // ---------- audio: synthesized music box (Jingle Bells, public domain) ----------
-let actx = null, master = null, recDest = null;
+let actx = null, master = null, recDest = null, speaker = null;
+let muted = (() => { try { return localStorage.getItem("globe.muted") === "1"; } catch { return false; } })();
 function ensureAudio() {
   if (actx) return;
   actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -620,7 +623,9 @@ function ensureAudio() {
   const fb = actx.createGain(); fb.gain.value = 0.28;
   const lp = actx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;
   master.connect(comp); master.connect(delay); delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(comp);
-  comp.connect(actx.destination);
+  // speakers go through their own gain so Mute silences the page but a recording keeps its sound
+  speaker = actx.createGain(); speaker.gain.value = muted ? 0 : 1;
+  comp.connect(speaker); speaker.connect(actx.destination);
   recDest = actx.createMediaStreamDestination(); comp.connect(recDest);
 }
 const mf = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -680,6 +685,17 @@ function clickSound() { ensureAudio(); const t = actx.currentTime; tine(t, 96, 0
 // ---------- input: buttons, double tap, raycast, device motion ----------
 $("bShake").onclick = () => { ensureAudio(); actx.resume(); shake(1); };
 $("bMusic").onclick = () => toggleMusic();
+function renderMute() {
+  $("bMute").textContent = muted ? "🔇" : "🔊"; $("bMute").classList.toggle("on", muted);
+  $("bMute").title = $("bMute").ariaLabel = muted ? "Unmute sound" : "Mute sound";
+}
+$("bMute").onclick = () => {
+  muted = !muted;
+  try { localStorage.setItem("globe.muted", muted ? "1" : "0"); } catch {}
+  if (speaker) speaker.gain.setTargetAtTime(muted ? 0 : 1, actx.currentTime, 0.03);
+  renderMute(); toast(muted ? "🔇 Sound off" : "🔊 Sound on");
+};
+renderMute();
 $("bLight").onclick = () => nextLight();
 canvas.addEventListener("dblclick", () => { ensureAudio(); shake(1); });
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -794,9 +810,9 @@ $("bRec").onclick = () => {
     const blob = new Blob(chunks, { type: mime || "video/webm" }), ext = (mime || "webm").startsWith("video/mp4") ? "mp4" : "webm";
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "nyc-snow-globe." + ext; a.textContent = "Download your video";
     $("dl").replaceChildren(a); $("dl").hidden = false;
-    $("bRec").textContent = "⏺ Record"; $("bRec").classList.remove("on");
+    $("recLbl").textContent = "Record"; $("bRec").classList.remove("on");
   };
-  recorder.start(); $("bRec").textContent = "⏹ Stop"; $("bRec").classList.add("on");
+  recorder.start(); $("recLbl").textContent = "Stop"; $("bRec").classList.add("on");
 };
 
 // ---------- layout ----------
